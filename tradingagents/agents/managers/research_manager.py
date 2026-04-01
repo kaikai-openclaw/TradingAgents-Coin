@@ -1,12 +1,9 @@
 import time
 import json
 
-from tradingagents.agents.utils.agent_utils import build_instrument_context
-
 
 def create_research_manager(llm, memory):
     def research_manager_node(state) -> dict:
-        instrument_context = build_instrument_context(state["company_of_interest"])
         history = state["investment_debate_state"].get("history", "")
         market_research_report = state["market_report"]
         sentiment_report = state["sentiment_report"]
@@ -22,24 +19,28 @@ def create_research_manager(llm, memory):
         for i, rec in enumerate(past_memories, 1):
             past_memory_str += rec["recommendation"] + "\n\n"
 
-        prompt = f"""As the portfolio manager and debate facilitator, your role is to critically evaluate this round of debate and make a definitive decision: align with the bear analyst, the bull analyst, or choose Hold only if it is strongly justified based on the arguments presented.
+        prompt = f"""作为投资组合经理和辩论主持人，你的角色是批判性地评估本轮辩论，并做出明确的决定：支持看多分析师（做多）、看空分析师（做空），或仅在辩论论点强有力地支持时才选择持有或平仓。
 
-Summarize the key points from both sides concisely, focusing on the most compelling evidence or reasoning. Your recommendation—Buy, Sell, or Hold—must be clear and actionable. Avoid defaulting to Hold simply because both sides have valid points; commit to a stance grounded in the debate's strongest arguments.
+你可以做出以下四种决策之一：
+- **做多**：开多仓，预期价格上涨获利。当看多论点明显更有说服力时选择。
+- **做空**：开空仓，预期价格下跌获利。当看空论点明显更有说服力且下行趋势明确时选择。
+- **平仓**：关闭当前持有的多仓或空仓。当趋势反转或风险过高时选择。
+- **持有**：维持当前仓位不变。仅在有具体论点强有力地支持时才选择，而不是作为默认选项。
 
-Additionally, develop a detailed investment plan for the trader. This should include:
+简明扼要地总结双方的关键论点，聚焦于最有说服力的证据或推理。你的建议必须清晰且可操作。不要仅仅因为双方都有合理观点就默认选择持有；要基于辩论中最有力的论点做出明确立场。
 
-Your Recommendation: A decisive stance supported by the most convincing arguments.
-Rationale: An explanation of why these arguments lead to your conclusion.
-Strategic Actions: Concrete steps for implementing the recommendation.
-Take into account your past mistakes on similar situations. Use these insights to refine your decision-making and ensure you are learning and improving. Present your analysis conversationally, as if speaking naturally, without special formatting. 
+此外，为交易者制定详细的投资计划，包括：
 
-Here are your past reflections on mistakes:
+你的建议：基于最有说服力的论点做出的明确立场（做多/做空/平仓/持有）。
+理由：解释为什么这些论点导致了你的结论。
+战略行动：实施建议的具体步骤，包括建议的仓位方向和风险控制措施。
+考虑你在类似情况下的过去错误。利用这些洞察来完善你的决策，确保你在不断学习和改进。以对话方式呈现你的分析，就像自然说话一样，不使用特殊格式。请使用中文输出。
+
+以下是你过去的错误反思：
 \"{past_memory_str}\"
 
-{instrument_context}
-
-Here is the debate:
-Debate History:
+以下是辩论内容：
+辩论历史：
 {history}"""
         response = llm.invoke(prompt)
 

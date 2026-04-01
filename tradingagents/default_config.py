@@ -8,6 +8,8 @@ DEFAULT_CONFIG = {
         "dataflows/data_cache",
     ),
     # LLM settings
+    # Supported providers: openai, anthropic, google, xai, ollama, openrouter,
+    #                      minimax, qwen, zhipu
     "llm_provider": "openai",
     "deep_think_llm": "gpt-5.4",
     "quick_think_llm": "gpt-5.4-mini",
@@ -26,10 +28,10 @@ DEFAULT_CONFIG = {
     # Data vendor configuration
     # Category-level configuration (default for all tools in category)
     "data_vendors": {
-        "core_stock_apis": "yfinance",       # Options: alpha_vantage, yfinance
-        "technical_indicators": "yfinance",  # Options: alpha_vantage, yfinance
-        "fundamental_data": "yfinance",      # Options: alpha_vantage, yfinance
-        "news_data": "yfinance",             # Options: alpha_vantage, yfinance
+        "core_stock_apis": "yfinance",       # Options: alpha_vantage, yfinance, binance
+        "technical_indicators": "yfinance",  # Options: alpha_vantage, yfinance, binance
+        "fundamental_data": "yfinance",      # Options: alpha_vantage, yfinance, binance
+        "news_data": "yfinance",             # Options: alpha_vantage, yfinance, binance
     },
     # Tool-level configuration (takes precedence over category-level)
     "tool_vendors": {

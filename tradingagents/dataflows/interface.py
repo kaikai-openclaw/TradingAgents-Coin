@@ -1,4 +1,7 @@
 from typing import Annotated
+import logging
+
+logger = logging.getLogger(__name__)
 
 # Import from vendor-specific modules
 from .y_finance import (
@@ -23,6 +26,17 @@ from .alpha_vantage import (
     get_global_news as get_alpha_vantage_global_news,
 )
 from .alpha_vantage_common import AlphaVantageRateLimitError
+from .binance_stock import get_stock_data as get_binance_stock
+from .binance_indicator import get_indicators as get_binance_indicators
+from .binance_fundamentals import (
+    get_fundamentals as get_binance_fundamentals,
+    get_balance_sheet as get_binance_balance_sheet,
+    get_cashflow as get_binance_cashflow,
+    get_income_statement as get_binance_income_statement,
+    get_insider_transactions as get_binance_insider_transactions,
+)
+from .binance_news import get_news as get_binance_news, get_global_news as get_binance_global_news
+from .binance_client import BinanceRateLimitError, BinanceInvalidSymbolError
 
 # Configuration and routing logic
 from .config import get_config
@@ -63,6 +77,7 @@ TOOLS_CATEGORIES = {
 VENDOR_LIST = [
     "yfinance",
     "alpha_vantage",
+    "binance",
 ]
 
 # Mapping of methods to their vendor-specific implementations
@@ -71,41 +86,50 @@ VENDOR_METHODS = {
     "get_stock_data": {
         "alpha_vantage": get_alpha_vantage_stock,
         "yfinance": get_YFin_data_online,
+        "binance": get_binance_stock,
     },
     # technical_indicators
     "get_indicators": {
         "alpha_vantage": get_alpha_vantage_indicator,
         "yfinance": get_stock_stats_indicators_window,
+        "binance": get_binance_indicators,
     },
     # fundamental_data
     "get_fundamentals": {
         "alpha_vantage": get_alpha_vantage_fundamentals,
         "yfinance": get_yfinance_fundamentals,
+        "binance": get_binance_fundamentals,
     },
     "get_balance_sheet": {
         "alpha_vantage": get_alpha_vantage_balance_sheet,
         "yfinance": get_yfinance_balance_sheet,
+        "binance": get_binance_balance_sheet,
     },
     "get_cashflow": {
         "alpha_vantage": get_alpha_vantage_cashflow,
         "yfinance": get_yfinance_cashflow,
+        "binance": get_binance_cashflow,
     },
     "get_income_statement": {
         "alpha_vantage": get_alpha_vantage_income_statement,
         "yfinance": get_yfinance_income_statement,
+        "binance": get_binance_income_statement,
     },
     # news_data
     "get_news": {
         "alpha_vantage": get_alpha_vantage_news,
         "yfinance": get_news_yfinance,
+        "binance": get_binance_news,
     },
     "get_global_news": {
         "yfinance": get_global_news_yfinance,
         "alpha_vantage": get_alpha_vantage_global_news,
+        "binance": get_binance_global_news,
     },
     "get_insider_transactions": {
         "alpha_vantage": get_alpha_vantage_insider_transactions,
         "yfinance": get_yfinance_insider_transactions,
+        "binance": get_binance_insider_transactions,
     },
 }
 
@@ -147,6 +171,7 @@ def route_to_vendor(method: str, *args, **kwargs):
         if vendor not in fallback_vendors:
             fallback_vendors.append(vendor)
 
+    last_error = None
     for vendor in fallback_vendors:
         if vendor not in VENDOR_METHODS[method]:
             continue
@@ -156,7 +181,15 @@ def route_to_vendor(method: str, *args, **kwargs):
 
         try:
             return impl_func(*args, **kwargs)
-        except AlphaVantageRateLimitError:
-            continue  # Only rate limits trigger fallback
+        except (AlphaVantageRateLimitError, BinanceRateLimitError, BinanceInvalidSymbolError) as e:
+            logger.info(f"Vendor '{vendor}' for '{method}' failed ({type(e).__name__}), trying next")
+            last_error = e
+            continue
+        except Exception as e:
+            # Non-primary vendors: any error triggers fallback
+            # Primary vendors: also fallback so the chain doesn't break
+            logger.warning(f"Vendor '{vendor}' for '{method}' raised {type(e).__name__}: {e}, trying next")
+            last_error = e
+            continue
 
-    raise RuntimeError(f"No available vendor for '{method}'")
+    raise RuntimeError(f"All vendors failed for '{method}'. Last error: {last_error}")

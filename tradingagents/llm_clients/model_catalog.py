@@ -73,6 +73,48 @@ MODEL_OPTIONS: ProviderModeOptions = {
             ("NVIDIA Nemotron 3 Nano 30B (free)", "nvidia/nemotron-3-nano-30b-a3b:free"),
         ],
     },
+    "minimax": {
+        "quick": [
+            ("MiniMax-M2.7 Highspeed - Fast, 204K context", "MiniMax-M2.7-highspeed"),
+            ("MiniMax-M2.5 Highspeed - Balanced, fast", "MiniMax-M2.5-highspeed"),
+            ("MiniMax-M2.1 Highspeed - Coding-focused, fast", "MiniMax-M2.1-highspeed"),
+            ("MiniMax-M2 - Agentic capabilities", "MiniMax-M2"),
+        ],
+        "deep": [
+            ("MiniMax-M2.7 - Recursive self-improvement, 204K ctx", "MiniMax-M2.7"),
+            ("MiniMax-M2.5 - Peak performance, 204K ctx", "MiniMax-M2.5"),
+            ("MiniMax-M2.1 - Multi-language coding", "MiniMax-M2.1"),
+            ("MiniMax-M2 - Agentic capabilities", "MiniMax-M2"),
+        ],
+    },
+    "qwen": {
+        "quick": [
+            ("Qwen3.5 Flash - Fast, low-cost", "qwen3.5-flash"),
+            ("Qwen Flash - Balanced speed", "qwen-flash"),
+            ("Qwen Turbo - High-throughput", "qwen-turbo"),
+            ("Qwen Plus - Strong performance", "qwen-plus"),
+        ],
+        "deep": [
+            ("Qwen3 Max - Flagship, strongest reasoning", "qwen3-max"),
+            ("Qwen3.5 Plus - Latest balanced model", "qwen3.5-plus"),
+            ("Qwen Plus - Strong all-around", "qwen-plus"),
+            ("QwQ Plus - Deep reasoning", "qwq-plus"),
+        ],
+    },
+    "zhipu": {
+        "quick": [
+            ("GLM-4 Flash - Fast, free tier", "glm-4-flash"),
+            ("GLM-4 FlashX - Enhanced speed", "glm-4-flashx"),
+            ("GLM-4 Air - Balanced", "glm-4-air"),
+            ("GLM-4 AirX - Enhanced balanced", "glm-4-airx"),
+        ],
+        "deep": [
+            ("GLM-5 - Latest flagship, 200K context", "glm-5"),
+            ("GLM-4.5 - Unified agentic model", "glm-4.5"),
+            ("GLM-4 Plus - Enhanced capabilities", "glm-4-plus"),
+            ("GLM-4 - Reliable general purpose", "glm-4"),
+        ],
+    },
     "ollama": {
         "quick": [
             ("Qwen3:latest (8B, local)", "qwen3:latest"),

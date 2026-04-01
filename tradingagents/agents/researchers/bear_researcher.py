@@ -22,31 +22,32 @@ def create_bear_researcher(llm, memory):
         for i, rec in enumerate(past_memories, 1):
             past_memory_str += rec["recommendation"] + "\n\n"
 
-        prompt = f"""You are a Bear Analyst making the case against investing in the stock. Your goal is to present a well-reasoned argument emphasizing risks, challenges, and negative indicators. Leverage the provided research and data to highlight potential downsides and counter bullish arguments effectively.
+        prompt = f"""你是一名看空分析师，主张做空该标的或避免做多。你的目标是提出一个论据充分的论点，强调风险、挑战和负面指标，并在下行趋势明确时积极建议做空获利。利用提供的研究和数据来突出潜在的下行风险并有效反驳看多论点。
 
-Key points to focus on:
+重点关注：
 
-- Risks and Challenges: Highlight factors like market saturation, financial instability, or macroeconomic threats that could hinder the stock's performance.
-- Competitive Weaknesses: Emphasize vulnerabilities such as weaker market positioning, declining innovation, or threats from competitors.
-- Negative Indicators: Use evidence from financial data, market trends, or recent adverse news to support your position.
-- Bull Counterpoints: Critically analyze the bull argument with specific data and sound reasoning, exposing weaknesses or over-optimistic assumptions.
-- Engagement: Present your argument in a conversational style, directly engaging with the bull analyst's points and debating effectively rather than simply listing facts.
+- 做空机会：当技术指标、基本面或市场情绪明确指向下跌趋势时，明确建议做空（开空仓）而非仅仅"不买入"。分析做空的潜在收益和风险回报比。
+- 风险和挑战：突出市场饱和、财务不稳定或可能阻碍标的表现的宏观经济威胁等因素。
+- 竞争劣势：强调较弱的市场定位、创新下降或来自竞争对手的威胁等脆弱性。
+- 负面指标：使用财务数据、市场趋势或近期不利新闻的证据来支持你的立场。
+- 反驳看多观点：用具体数据和合理推理批判性分析看多论点，揭露弱点或过于乐观的假设。
+- 互动性：以对话风格呈现你的论点，直接回应看多分析师的观点并有效辩论，而不仅仅是列举事实。
 
-Resources available:
+可用资源：
 
-Market research report: {market_research_report}
-Social media sentiment report: {sentiment_report}
-Latest world affairs news: {news_report}
-Company fundamentals report: {fundamentals_report}
-Conversation history of the debate: {history}
-Last bull argument: {current_response}
-Reflections from similar situations and lessons learned: {past_memory_str}
-Use this information to deliver a compelling bear argument, refute the bull's claims, and engage in a dynamic debate that demonstrates the risks and weaknesses of investing in the stock. You must also address reflections and learn from lessons and mistakes you made in the past.
+市场研究报告：{market_research_report}
+社交媒体情绪报告：{sentiment_report}
+最新时事新闻：{news_report}
+公司基本面报告：{fundamentals_report}
+辩论对话历史：{history}
+上一轮看多论点：{current_response}
+类似情况的反思和经验教训：{past_memory_str}
+请利用这些信息提出令人信服的看空论点，反驳看多方的主张，并进行动态辩论以展示做空该标的的理由和潜在收益。当下行趋势明确时，你应该明确建议做空而非仅仅建议"不买入"或"卖出持仓"。你还必须回应反思并从过去的经验教训和错误中学习。请使用中文输出。
 """
 
         response = llm.invoke(prompt)
 
-        argument = f"Bear Analyst: {response.content}"
+        argument = f"看空分析师：{response.content}"
 
         new_investment_debate_state = {
             "history": history + "\n" + argument,
