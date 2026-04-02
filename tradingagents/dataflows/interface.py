@@ -37,6 +37,16 @@ from .binance_fundamentals import (
 )
 from .binance_news import get_news as get_binance_news, get_global_news as get_binance_global_news
 from .binance_client import BinanceRateLimitError, BinanceInvalidSymbolError
+from .akshare_stock import get_stock_data as get_akshare_stock, AKShareRateLimitError, AKShareInvalidSymbolError
+from .akshare_indicator import get_indicators as get_akshare_indicators
+from .akshare_fundamentals import (
+    get_fundamentals as get_akshare_fundamentals,
+    get_balance_sheet as get_akshare_balance_sheet,
+    get_cashflow as get_akshare_cashflow,
+    get_income_statement as get_akshare_income_statement,
+    get_insider_transactions as get_akshare_insider_transactions,
+)
+from .akshare_news import get_news as get_akshare_news, get_global_news as get_akshare_global_news
 
 # Configuration and routing logic
 from .config import get_config
@@ -78,58 +88,68 @@ VENDOR_LIST = [
     "yfinance",
     "alpha_vantage",
     "binance",
+    "akshare",
 ]
 
 # Mapping of methods to their vendor-specific implementations
 VENDOR_METHODS = {
-    # core_stock_apis
+    # core_stock_apis - 股票行情数据
     "get_stock_data": {
         "alpha_vantage": get_alpha_vantage_stock,
         "yfinance": get_YFin_data_online,
         "binance": get_binance_stock,
+        "akshare": get_akshare_stock,
     },
-    # technical_indicators
+    # technical_indicators - 技术指标
     "get_indicators": {
         "alpha_vantage": get_alpha_vantage_indicator,
         "yfinance": get_stock_stats_indicators_window,
         "binance": get_binance_indicators,
+        "akshare": get_akshare_indicators,
     },
-    # fundamental_data
+    # fundamental_data - 基本面数据
     "get_fundamentals": {
         "alpha_vantage": get_alpha_vantage_fundamentals,
         "yfinance": get_yfinance_fundamentals,
         "binance": get_binance_fundamentals,
+        "akshare": get_akshare_fundamentals,
     },
     "get_balance_sheet": {
         "alpha_vantage": get_alpha_vantage_balance_sheet,
         "yfinance": get_yfinance_balance_sheet,
         "binance": get_binance_balance_sheet,
+        "akshare": get_akshare_balance_sheet,
     },
     "get_cashflow": {
         "alpha_vantage": get_alpha_vantage_cashflow,
         "yfinance": get_yfinance_cashflow,
         "binance": get_binance_cashflow,
+        "akshare": get_akshare_cashflow,
     },
     "get_income_statement": {
         "alpha_vantage": get_alpha_vantage_income_statement,
         "yfinance": get_yfinance_income_statement,
         "binance": get_binance_income_statement,
+        "akshare": get_akshare_income_statement,
     },
-    # news_data
+    # news_data - 新闻数据
     "get_news": {
         "alpha_vantage": get_alpha_vantage_news,
         "yfinance": get_news_yfinance,
         "binance": get_binance_news,
+        "akshare": get_akshare_news,
     },
     "get_global_news": {
         "yfinance": get_global_news_yfinance,
         "alpha_vantage": get_alpha_vantage_global_news,
         "binance": get_binance_global_news,
+        "akshare": get_akshare_global_news,
     },
     "get_insider_transactions": {
         "alpha_vantage": get_alpha_vantage_insider_transactions,
         "yfinance": get_yfinance_insider_transactions,
         "binance": get_binance_insider_transactions,
+        "akshare": get_akshare_insider_transactions,
     },
 }
 
@@ -181,7 +201,7 @@ def route_to_vendor(method: str, *args, **kwargs):
 
         try:
             return impl_func(*args, **kwargs)
-        except (AlphaVantageRateLimitError, BinanceRateLimitError, BinanceInvalidSymbolError) as e:
+        except (AlphaVantageRateLimitError, BinanceRateLimitError, BinanceInvalidSymbolError, AKShareRateLimitError, AKShareInvalidSymbolError) as e:
             logger.info(f"Vendor '{vendor}' for '{method}' failed ({type(e).__name__}), trying next")
             last_error = e
             continue

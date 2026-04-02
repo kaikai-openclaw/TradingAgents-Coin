@@ -1,0 +1,187 @@
+"""AKShare A股 OHLCV 行情数据获取模块。
+
+通过 AKShare 的 stock_zh_a_hist 接口获取沪深京A股日线数据（东方财富数据源）。
+支持上海（60xxxx）、深圳（00xxxx/30xxxx）、北京（8xxxxx/9xxxxx）股票。
+"""
+
+import os
+import logging
+import time
+import pandas as pd
+from datetime import datetime
+from typing import Annotated
+from .config import get_config
+
+logger = logging.getLogger(__name__)
+
+
+class AKShareError(Exception):
+    """AKShare 通用异常。"""
+    pass
+
+
+class AKShareInvalidSymbolError(AKShareError):
+    """股票代码无效时抛出。"""
+    pass
+
+
+class AKShareRateLimitError(AKShareError):
+    """触发频率限制时抛出。"""
+    pass
+
+
+def _ensure_akshare():
+    """延迟导入 akshare，避免硬依赖。"""
+    try:
+        import akshare as ak
+        return ak
+    except ImportError:
+        raise AKShareError("akshare 未安装，请执行: pip install akshare")
+
+
+def _symbol_to_akshare(symbol: str) -> str:
+    """将各种格式的股票代码转换为纯6位A股代码。
+
+    支持输入: 600519, SH600519, 600519.SH, sh600519, 000001.SZ, sz000001
+    输出: 600519, 000001 等纯数字代码
+    """
+    s = symbol.strip().upper()
+    # 去除交易所前缀/后缀
+    for prefix in ("SH", "SZ", "BJ"):
+        if s.startswith(prefix):
+            s = s[len(prefix):]
+        if s.endswith("." + prefix):
+            s = s[: -(len(prefix) + 1)]
+    s = s.replace(".", "")
+    if not s.isdigit() or len(s) != 6:
+        raise AKShareInvalidSymbolError(
+            f"'{symbol}' 不是有效的A股代码，应为6位数字，如 600519、000001、300750"
+        )
+    return s
+
+
+def _symbol_to_em(symbol: str) -> str:
+    """将6位股票代码转换为东方财富格式（带交易所前缀）。
+
+    规则: 6开头 -> SH, 0/3开头 -> SZ, 8/9开头 -> BJ
+    """
+    code = _symbol_to_akshare(symbol)
+    if code.startswith("6"):
+        return f"SH{code}"
+    elif code.startswith(("0", "3")):
+        return f"SZ{code}"
+    elif code.startswith(("8", "9")):
+        return f"BJ{code}"
+    return code
+
+
+def _akshare_retry(fn, max_retries=3, base_delay=2.0):
+    """带指数退避的重试包装器，用于处理频率限制和网络连接问题。"""
+    last_err = None
+    for attempt in range(max_retries):
+        try:
+            return fn()
+        except Exception as e:
+            err_str = str(e).lower()
+            # 频率限制或网络连接问题都需要重试
+            retryable = any(kw in err_str for kw in (
+                "rate", "limit", "频繁", "ip", "连接",
+                "connection", "timeout", "remote", "disconnected",
+            ))
+            if retryable:
+                last_err = AKShareRateLimitError(str(e))
+                delay = base_delay * (2 ** attempt)
+                logger.warning(f"AKShare 请求失败，{delay}秒后重试（第{attempt + 1}次）: {type(e).__name__}")
+                time.sleep(delay)
+                continue
+            raise
+    raise last_err
+
+
+def _date_to_akshare(date_str: str) -> str:
+    """将 YYYY-MM-DD 格式转换为 AKShare 所需的 YYYYMMDD 格式。"""
+    return date_str.replace("-", "")
+
+
+def get_stock_data(
+    symbol: Annotated[str, "A股股票代码，如 600519、000001、300750"],
+    start_date: Annotated[str, "开始日期，格式 yyyy-mm-dd"],
+    end_date: Annotated[str, "结束日期，格式 yyyy-mm-dd"],
+) -> str:
+    """通过 AKShare 获取A股日线 OHLCV 数据，带 CSV 缓存。
+
+    使用 ak.stock_zh_a_hist 接口，数据源为东方财富。
+    返回前复权数据以保证技术指标计算的连续性。
+    """
+    ak = _ensure_akshare()
+    code = _symbol_to_akshare(symbol)
+    config = get_config()
+    cache_dir = config.get("data_cache_dir", ".")
+    os.makedirs(cache_dir, exist_ok=True)
+    cache_file = os.path.join(cache_dir, f"{code}-AKShare-{start_date}-{end_date}.csv")
+
+    if os.path.exists(cache_file):
+        data = pd.read_csv(cache_file)
+    else:
+        data = _fetch_hist(ak, code, start_date, end_date)
+        if data.empty:
+            return f"未找到 '{symbol}'（{code}）在 {start_date} 至 {end_date} 期间的数据"
+        data.to_csv(cache_file, index=False)
+
+    csv_string = data.to_csv(index=False)
+    header = f"# A股日线数据: {code}，区间 {start_date} 至 {end_date}\n"
+    header += f"# 总记录数: {len(data)}\n"
+    header += f"# 数据获取时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+    return header + csv_string
+
+
+def _fetch_hist(ak, code: str, start_date: str, end_date: str) -> pd.DataFrame:
+    """调用 ak.stock_zh_a_hist 获取日线数据并标准化列名。
+
+    AKShare 返回的列名为中文（日期、开盘、收盘、最高、最低、成交量、成交额等），
+    这里统一转换为英文列名以兼容系统其他模块。
+    """
+    try:
+        df = _akshare_retry(lambda: ak.stock_zh_a_hist(
+            symbol=code,
+            period="daily",
+            start_date=_date_to_akshare(start_date),
+            end_date=_date_to_akshare(end_date),
+            adjust="qfq",  # 前复权，保证价格连续性
+        ))
+    except AKShareRateLimitError:
+        raise
+    except Exception as e:
+        if "不存在" in str(e) or "无数据" in str(e):
+            raise AKShareInvalidSymbolError(f"股票代码 {code} 无效或无数据: {e}")
+        raise AKShareError(f"获取 {code} 行情数据失败: {e}")
+
+    if df is None or df.empty:
+        return pd.DataFrame()
+
+    # 中文列名 -> 英文列名映射
+    col_map = {
+        "日期": "Date",
+        "开盘": "Open",
+        "收盘": "Close",
+        "最高": "High",
+        "最低": "Low",
+        "成交量": "Volume",
+        "成交额": "Amount",
+        "振幅": "Amplitude",
+        "涨跌幅": "Change_Pct",
+        "涨跌额": "Change",
+        "换手率": "Turnover",
+    }
+    df = df.rename(columns=col_map)
+
+    # 只保留核心 OHLCV 列（与其他数据源保持一致）
+    keep_cols = ["Date", "Open", "High", "Low", "Close", "Volume"]
+    available = [c for c in keep_cols if c in df.columns]
+    df = df[available]
+
+    for col in ["Open", "High", "Low", "Close", "Volume"]:
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce").round(2)
+
+    return df

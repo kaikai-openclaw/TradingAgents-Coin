@@ -25,16 +25,16 @@ DEFAULT_CONFIG = {
     "max_debate_rounds": 1,
     "max_risk_discuss_rounds": 1,
     "max_recur_limit": 100,
-    # Data vendor configuration
-    # Category-level configuration (default for all tools in category)
+    # 数据源配置
+    # 分类级别配置（每个分类的默认数据源）
     "data_vendors": {
-        "core_stock_apis": "yfinance",       # Options: alpha_vantage, yfinance, binance
-        "technical_indicators": "yfinance",  # Options: alpha_vantage, yfinance, binance
-        "fundamental_data": "yfinance",      # Options: alpha_vantage, yfinance, binance
-        "news_data": "yfinance",             # Options: alpha_vantage, yfinance, binance
+        "core_stock_apis": "yfinance",       # 可选: alpha_vantage, yfinance, binance, akshare
+        "technical_indicators": "yfinance",  # 可选: alpha_vantage, yfinance, binance, akshare
+        "fundamental_data": "yfinance",      # 可选: alpha_vantage, yfinance, binance, akshare
+        "news_data": "yfinance",             # 可选: alpha_vantage, yfinance, binance, akshare
     },
-    # Tool-level configuration (takes precedence over category-level)
+    # 工具级别配置（优先级高于分类级别）
     "tool_vendors": {
-        # Example: "get_stock_data": "alpha_vantage",  # Override category default
+        # 示例: "get_stock_data": "akshare",  # 覆盖分类默认值
     },
 }
