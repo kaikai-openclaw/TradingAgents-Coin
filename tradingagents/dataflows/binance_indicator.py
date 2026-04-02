@@ -60,6 +60,67 @@ _INDICATOR_PARAMS = {
     "mfi": "MFI: Money Flow Index.",
 }
 
+# Alias map for common LLM mis-names → valid stockstats indicator names.
+# Binance REST API has no technical indicator endpoint; all indicators are
+# computed locally from klines via stockstats (<column>_<window>_<type>).
+_INDICATOR_ALIASES = {
+    "sma": "close_50_sma",
+    "ema": "close_10_ema",
+    "50_sma": "close_50_sma",
+    "200_sma": "close_200_sma",
+    "10_ema": "close_10_ema",
+    "sma_50": "close_50_sma",
+    "sma_200": "close_200_sma",
+    "ema_10": "close_10_ema",
+    "sma_ema": "close_50_sma",
+    "ema_sma": "close_10_ema",
+    "moving_average": "close_50_sma",
+    "bollinger": "boll",
+    "bollinger_bands": "boll",
+    "boll_upper": "boll_ub",
+    "boll_lower": "boll_lb",
+    "macd_signal": "macds",
+    "macd_histogram": "macdh",
+    "macd_hist": "macdh",
+    "money_flow": "mfi",
+    "money_flow_index": "mfi",
+}
+
+
+def _resolve_indicator(indicator: str) -> str:
+    """Resolve an indicator name to a valid stockstats key.
+
+    Binance has no technical indicator API — we fetch klines via /api/v3/klines
+    and compute indicators locally with stockstats.  The naming convention is
+    ``<column>_<window>_<type>`` (e.g. ``close_50_sma``).
+
+    LLM agents sometimes pass non-standard names like ``sma_ema`` or ``50_sma``.
+    This function normalises them via an alias table and substring matching.
+    """
+    if indicator in _INDICATOR_PARAMS:
+        return indicator
+
+    key = indicator.lower().strip()
+
+    # 1. Direct alias lookup
+    if key in _INDICATOR_ALIASES:
+        return _INDICATOR_ALIASES[key]
+
+    # 2. Substring match: input contained in a supported name
+    matched = [k for k in _INDICATOR_PARAMS if key in k]
+    if matched:
+        return matched[0]
+
+    # 3. Reverse substring: a supported name fragment appears in the input
+    matched = [k for k in _INDICATOR_PARAMS if k in key]
+    if matched:
+        return matched[0]
+
+    raise ValueError(
+        f"Indicator '{indicator}' not supported. "
+        f"Choose from: {list(_INDICATOR_PARAMS.keys())}"
+    )
+
 
 def get_indicators(
     symbol: Annotated[str, "ticker symbol, e.g. BTC-USD, ETHUSDT"],
@@ -68,12 +129,7 @@ def get_indicators(
     look_back_days: Annotated[int, "how many days to look back"],
 ) -> str:
     """Get technical indicator values from Binance kline data."""
-    if indicator not in _INDICATOR_PARAMS:
-        matched = [k for k in _INDICATOR_PARAMS if indicator.lower() in k.lower()]
-        if matched:
-            indicator = matched[0]
-        else:
-            raise ValueError(f"Indicator '{indicator}' not supported. Choose from: {list(_INDICATOR_PARAMS.keys())}")
+    indicator = _resolve_indicator(indicator)
 
     curr_dt = datetime.strptime(curr_date, "%Y-%m-%d")
     before = curr_dt - relativedelta(days=look_back_days)

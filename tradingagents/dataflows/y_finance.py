@@ -130,14 +130,46 @@ def get_stock_stats_indicators_window(
     }
 
     if indicator not in best_ind_params:
-        # Fuzzy match: some models pass short names like "sma" instead of "close_50_sma"
-        matched = [k for k in best_ind_params if indicator.lower() in k.lower()]
-        if matched:
-            indicator = matched[0]
+        # Alias map for common LLM mis-names → valid stockstats indicator names.
+        # Binance REST API has no technical indicator endpoint; all indicators are
+        # computed locally from klines via stockstats (<column>_<window>_<type>).
+        aliases = {
+            "sma": "close_50_sma",
+            "ema": "close_10_ema",
+            "50_sma": "close_50_sma",
+            "200_sma": "close_200_sma",
+            "10_ema": "close_10_ema",
+            "sma_50": "close_50_sma",
+            "sma_200": "close_200_sma",
+            "ema_10": "close_10_ema",
+            "sma_ema": "close_50_sma",
+            "ema_sma": "close_10_ema",
+            "moving_average": "close_50_sma",
+            "bollinger": "boll",
+            "bollinger_bands": "boll",
+            "boll_upper": "boll_ub",
+            "boll_lower": "boll_lb",
+            "macd_signal": "macds",
+            "macd_histogram": "macdh",
+            "macd_hist": "macdh",
+            "money_flow": "mfi",
+            "money_flow_index": "mfi",
+        }
+        key = indicator.lower().strip()
+        if key in aliases:
+            indicator = aliases[key]
         else:
-            raise ValueError(
-                f"Indicator {indicator} is not supported. Please choose from: {list(best_ind_params.keys())}"
-            )
+            # Fuzzy match: some models pass short names like "sma" instead of "close_50_sma"
+            matched = [k for k in best_ind_params if key in k.lower()]
+            if not matched:
+                # Reverse substring: a supported name fragment appears in the input
+                matched = [k for k in best_ind_params if k in key]
+            if matched:
+                indicator = matched[0]
+            else:
+                raise ValueError(
+                    f"Indicator {indicator} is not supported. Please choose from: {list(best_ind_params.keys())}"
+                )
 
     end_date = curr_date
     curr_date_dt = datetime.strptime(curr_date, "%Y-%m-%d")
