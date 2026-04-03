@@ -136,18 +136,52 @@ def get_stock_data(
 
 
 def _fetch_hist(ak, code: str, start_date: str, end_date: str) -> pd.DataFrame:
-    """调用 ak.stock_zh_a_hist 获取日线数据并标准化列名。
+    """获取日线数据并标准化列名。
 
-    AKShare 返回的列名为中文（日期、开盘、收盘、最高、最低、成交量、成交额等），
-    这里统一转换为英文列名以兼容系统其他模块。
+    数据源优先级（按稳定性）：腾讯 → 新浪 → 东方财富。
+    统一转换为英文列名以兼容系统其他模块。
     """
+    df = None
+
+    # 方案 1：腾讯日线（最稳定）
+    try:
+        exchange = "sh" if code.startswith("6") else "sz" if code.startswith(("0", "3")) else "bj"
+        tx_symbol = f"{exchange}{code}"
+        df = ak.stock_zh_a_hist_tx(
+            symbol=tx_symbol,
+            start_date=start_date,  # YYYY-MM-DD 格式
+            end_date=end_date,
+        )
+        if df is not None and not df.empty:
+            logger.info(f"[akshare_stock] 腾讯日线 {code}: {len(df)} 行")
+            return _normalize_tx_df(df)
+    except Exception as e:
+        logger.warning(f"[akshare_stock] 腾讯日线 {code} 失败: {e}")
+
+    # 方案 2：新浪日线
+    try:
+        exchange = "sh" if code.startswith("6") else "sz" if code.startswith(("0", "3")) else "bj"
+        sina_symbol = f"{exchange}{code}"
+        df = ak.stock_zh_a_daily(symbol=sina_symbol, adjust="qfq")
+        if df is not None and not df.empty:
+            # 按日期范围过滤
+            df["date"] = pd.to_datetime(df["date"])
+            mask = (df["date"] >= start_date) & (df["date"] <= end_date)
+            df = df[mask]
+            if not df.empty:
+                logger.info(f"[akshare_stock] 新浪日线 {code}: {len(df)} 行")
+                return _normalize_sina_df(df)
+    except Exception as e:
+        logger.warning(f"[akshare_stock] 新浪日线 {code} 失败: {e}")
+
+    # 方案 3：东方财富日线（最不稳定）
     try:
         df = _akshare_retry(lambda: ak.stock_zh_a_hist(
             symbol=code,
             period="daily",
             start_date=_date_to_akshare(start_date),
             end_date=_date_to_akshare(end_date),
-            adjust="qfq",  # 前复权，保证价格连续性
+            adjust="qfq",
         ))
     except AKShareRateLimitError:
         raise
@@ -159,29 +193,53 @@ def _fetch_hist(ak, code: str, start_date: str, end_date: str) -> pd.DataFrame:
     if df is None or df.empty:
         return pd.DataFrame()
 
-    # 中文列名 -> 英文列名映射
+    return _normalize_em_df(df)
+
+
+def _normalize_em_df(df: pd.DataFrame) -> pd.DataFrame:
+    """标准化东方财富 DataFrame 列名。"""
     col_map = {
-        "日期": "Date",
-        "开盘": "Open",
-        "收盘": "Close",
-        "最高": "High",
-        "最低": "Low",
-        "成交量": "Volume",
-        "成交额": "Amount",
-        "振幅": "Amplitude",
-        "涨跌幅": "Change_Pct",
-        "涨跌额": "Change",
-        "换手率": "Turnover",
+        "日期": "Date", "开盘": "Open", "收盘": "Close",
+        "最高": "High", "最低": "Low", "成交量": "Volume",
+        "成交额": "Amount", "振幅": "Amplitude",
+        "涨跌幅": "Change_Pct", "涨跌额": "Change", "换手率": "Turnover",
     }
     df = df.rename(columns=col_map)
-
-    # 只保留核心 OHLCV 列（与其他数据源保持一致）
     keep_cols = ["Date", "Open", "High", "Low", "Close", "Volume"]
     available = [c for c in keep_cols if c in df.columns]
     df = df[available]
-
     for col in ["Open", "High", "Low", "Close", "Volume"]:
         if col in df.columns:
             df[col] = pd.to_numeric(df[col], errors="coerce").round(2)
+    return df
 
+
+def _normalize_tx_df(df: pd.DataFrame) -> pd.DataFrame:
+    """标准化腾讯 DataFrame 列名。"""
+    col_map = {"date": "Date", "open": "Open", "close": "Close",
+               "high": "High", "low": "Low", "amount": "Volume"}
+    df = df.rename(columns=col_map)
+    # 腾讯可能没有 volume 列，amount 实际是成交量
+    if "Volume" not in df.columns and "volume" in df.columns:
+        df = df.rename(columns={"volume": "Volume"})
+    keep_cols = ["Date", "Open", "High", "Low", "Close", "Volume"]
+    available = [c for c in keep_cols if c in df.columns]
+    df = df[available]
+    for col in ["Open", "High", "Low", "Close", "Volume"]:
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce").round(2)
+    return df
+
+
+def _normalize_sina_df(df: pd.DataFrame) -> pd.DataFrame:
+    """标准化新浪 DataFrame 列名。"""
+    col_map = {"date": "Date", "open": "Open", "close": "Close",
+               "high": "High", "low": "Low", "volume": "Volume"}
+    df = df.rename(columns=col_map)
+    keep_cols = ["Date", "Open", "High", "Low", "Close", "Volume"]
+    available = [c for c in keep_cols if c in df.columns]
+    df = df[available]
+    for col in ["Open", "High", "Low", "Close", "Volume"]:
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce").round(2)
     return df
