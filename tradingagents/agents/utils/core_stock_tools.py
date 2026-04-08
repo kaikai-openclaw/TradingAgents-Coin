@@ -1,6 +1,18 @@
 from langchain_core.tools import tool
 from typing import Annotated
 from tradingagents.dataflows.interface import route_to_vendor
+import logging
+
+_logger = logging.getLogger(__name__)
+
+
+def _safe_route(method: str, *args, **kwargs) -> str:
+    """route_to_vendor 的安全包装：异常时返回降级文本而非抛出。"""
+    try:
+        return route_to_vendor(method, *args, **kwargs)
+    except Exception as e:
+        _logger.warning("数据获取降级 [%s]: %s", method, e)
+        return f"⚠️ {method} 数据获取失败（{type(e).__name__}），本次分析缺少该数据，请基于其他可用信息做出判断。"
 
 
 @tool
@@ -19,4 +31,4 @@ def get_stock_data(
     Returns:
         str: A formatted dataframe containing the stock price data for the specified ticker symbol in the specified date range.
     """
-    return route_to_vendor("get_stock_data", symbol, start_date, end_date)
+    return _safe_route("get_stock_data", symbol, start_date, end_date)

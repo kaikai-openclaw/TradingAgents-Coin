@@ -3,14 +3,15 @@
 通过 AKShare 获取A股上市公司的财务数据，包括：
 - 个股基本信息（stock_individual_info_em）
 - 财务分析主要指标（stock_financial_analysis_indicator_em）
-- 资产负债表（stock_balance_sheet_by_report_em）
-- 利润表（stock_profit_sheet_by_report_em）
-- 现金流量表（stock_cash_flow_sheet_by_report_em）
+- 资产负债表（stock_balance_sheet_by_report_em → 新浪 fallback）
+- 利润表（stock_profit_sheet_by_report_em → 新浪 fallback）
+- 现金流量表（stock_cash_flow_sheet_by_report_em → 新浪 fallback）
 
-数据源均为东方财富。
+主数据源为东方财富，三大报表在东方财富失败时自动降级到新浪。
 """
 
 import logging
+import pandas as pd
 from datetime import datetime
 from typing import Annotated
 from .akshare_stock import (
@@ -122,22 +123,24 @@ def get_fundamentals(
 
 
 def _fetch_financial_sheet(ak, em_code: str, sheet_fn_name: str, curr_date: str = None) -> str:
-    """通用财务报表获取函数。
+    """通用财务报表获取函数（东方财富）。
 
     根据 sheet_fn_name 调用对应的 AKShare 接口，
     并按报告日期过滤以防止前瞻偏差。
+    返回 None 表示失败，需要 fallback。
     """
     fn = getattr(ak, sheet_fn_name, None)
     if fn is None:
-        return f"AKShare 接口 {sheet_fn_name} 不可用"
+        return None
 
     try:
         df = _akshare_retry(lambda: fn(symbol=em_code))
     except Exception as e:
-        return f"获取财务报表失败 ({sheet_fn_name}): {str(e)}"
+        logger.warning("东方财富 %s(%s) 失败: %s", sheet_fn_name, em_code, e)
+        return None
 
     if df is None or df.empty:
-        return f"未找到 {em_code} 的财务报表数据"
+        return None
 
     # 按报告日期过滤，防止前瞻偏差
     if curr_date and "REPORT_DATE" in df.columns:
@@ -152,6 +155,71 @@ def _fetch_financial_sheet(ak, em_code: str, sheet_fn_name: str, curr_date: str 
     return recent.to_string(max_cols=20, max_colwidth=20)
 
 
+# ── 新浪财务报表 fallback ────────────────────────────────
+
+# 东方财富接口名 → 新浪 stock_financial_report_sina 的 symbol 参数
+_EM_TO_SINA_SHEET = {
+    "stock_balance_sheet_by_report_em": "资产负债表",
+    "stock_profit_sheet_by_report_em": "利润表",
+    "stock_cash_flow_sheet_by_report_em": "现金流量表",
+}
+
+
+def _fetch_financial_sheet_sina(ak, code: str, sheet_fn_name: str, curr_date: str = None) -> str:
+    """新浪财务报表 fallback。
+
+    使用 ak.stock_financial_report_sina(stock=code, symbol=报表类型)。
+    新浪接口比东方财富稳定，但列名为中文、无标准 REPORT_DATE 列。
+    """
+    sina_symbol = _EM_TO_SINA_SHEET.get(sheet_fn_name)
+    if not sina_symbol:
+        return None
+
+    try:
+        df = _akshare_retry(
+            lambda: ak.stock_financial_report_sina(stock=code, symbol=sina_symbol)
+        )
+    except Exception as e:
+        logger.warning("新浪 %s(%s) 也失败: %s", sina_symbol, code, e)
+        return None
+
+    if df is None or df.empty:
+        return None
+
+    # 新浪报表第一列通常是 "报告日"，格式如 "20250930"
+    date_col = "报告日"
+    if curr_date and date_col in df.columns:
+        curr_compact = curr_date.replace("-", "")
+        df[date_col] = df[date_col].astype(str)
+        df = df[df[date_col] <= curr_compact]
+
+    if df.empty:
+        return None
+
+    recent = df.head(4)
+    return f"[数据源: 新浪]\n{recent.to_string(max_cols=20, max_colwidth=20)}"
+
+
+def _fetch_sheet_with_fallback(ticker: str, sheet_fn_name: str, curr_date: str = None) -> str:
+    """获取财务报表，东方财富优先，失败自动降级到新浪。"""
+    ak = _ensure_akshare()
+    code = _symbol_to_akshare(ticker)
+    em_code = _symbol_to_em(ticker)
+
+    # 优先东方财富
+    result = _fetch_financial_sheet(ak, em_code, sheet_fn_name, curr_date)
+    if result is not None:
+        return result
+
+    # fallback 新浪
+    logger.info("东方财富 %s 失败，降级到新浪 (%s)", sheet_fn_name, code)
+    result = _fetch_financial_sheet_sina(ak, code, sheet_fn_name, curr_date)
+    if result is not None:
+        return result
+
+    return f"⚠️ {code} 财务报表获取失败（东方财富和新浪均不可用），本次分析缺少该报表数据。"
+
+
 def get_balance_sheet(
     ticker: Annotated[str, "A股股票代码"],
     freq: Annotated[str, "报告频率: annual/quarterly"] = "quarterly",
@@ -159,16 +227,11 @@ def get_balance_sheet(
 ) -> str:
     """获取A股资产负债表数据。
 
-    使用 ak.stock_balance_sheet_by_report_em 接口（东方财富数据源）。
+    优先东方财富 stock_balance_sheet_by_report_em，失败降级到新浪。
     """
-    ak = _ensure_akshare()
-    em_code = _symbol_to_em(ticker)
-
-    header = f"# A股资产负债表: {em_code}\n"
+    header = f"# A股资产负债表: {ticker}\n"
     header += f"# 数据获取时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
-
-    data = _fetch_financial_sheet(ak, em_code, "stock_balance_sheet_by_report_em", curr_date)
-    return header + data
+    return header + _fetch_sheet_with_fallback(ticker, "stock_balance_sheet_by_report_em", curr_date)
 
 
 def get_cashflow(
@@ -178,16 +241,11 @@ def get_cashflow(
 ) -> str:
     """获取A股现金流量表数据。
 
-    使用 ak.stock_cash_flow_sheet_by_report_em 接口（东方财富数据源）。
+    优先东方财富 stock_cash_flow_sheet_by_report_em，失败降级到新浪。
     """
-    ak = _ensure_akshare()
-    em_code = _symbol_to_em(ticker)
-
-    header = f"# A股现金流量表: {em_code}\n"
+    header = f"# A股现金流量表: {ticker}\n"
     header += f"# 数据获取时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
-
-    data = _fetch_financial_sheet(ak, em_code, "stock_cash_flow_sheet_by_report_em", curr_date)
-    return header + data
+    return header + _fetch_sheet_with_fallback(ticker, "stock_cash_flow_sheet_by_report_em", curr_date)
 
 
 def get_income_statement(
@@ -197,16 +255,11 @@ def get_income_statement(
 ) -> str:
     """获取A股利润表数据。
 
-    使用 ak.stock_profit_sheet_by_report_em 接口（东方财富数据源）。
+    优先东方财富 stock_profit_sheet_by_report_em，失败降级到新浪。
     """
-    ak = _ensure_akshare()
-    em_code = _symbol_to_em(ticker)
-
-    header = f"# A股利润表: {em_code}\n"
+    header = f"# A股利润表: {ticker}\n"
     header += f"# 数据获取时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
-
-    data = _fetch_financial_sheet(ak, em_code, "stock_profit_sheet_by_report_em", curr_date)
-    return header + data
+    return header + _fetch_sheet_with_fallback(ticker, "stock_profit_sheet_by_report_em", curr_date)
 
 
 def get_insider_transactions(

@@ -1,6 +1,18 @@
 from langchain_core.tools import tool
 from typing import Annotated
 from tradingagents.dataflows.interface import route_to_vendor
+import logging
+
+_logger = logging.getLogger(__name__)
+
+
+def _safe_route(method: str, *args, **kwargs) -> str:
+    """route_to_vendor 的安全包装：异常时返回降级文本而非抛出。"""
+    try:
+        return route_to_vendor(method, *args, **kwargs)
+    except Exception as e:
+        _logger.warning("数据获取降级 [%s]: %s", method, e)
+        return f"⚠️ {method} 数据获取失败（{type(e).__name__}），本次分析缺少该数据，请基于其他可用信息做出判断。"
 
 
 @tool
@@ -17,7 +29,7 @@ def get_fundamentals(
     Returns:
         str: A formatted report containing comprehensive fundamental data
     """
-    return route_to_vendor("get_fundamentals", ticker, curr_date)
+    return _safe_route("get_fundamentals", ticker, curr_date)
 
 
 @tool
@@ -36,7 +48,7 @@ def get_balance_sheet(
     Returns:
         str: A formatted report containing balance sheet data
     """
-    return route_to_vendor("get_balance_sheet", ticker, freq, curr_date)
+    return _safe_route("get_balance_sheet", ticker, freq, curr_date)
 
 
 @tool
@@ -55,7 +67,7 @@ def get_cashflow(
     Returns:
         str: A formatted report containing cash flow statement data
     """
-    return route_to_vendor("get_cashflow", ticker, freq, curr_date)
+    return _safe_route("get_cashflow", ticker, freq, curr_date)
 
 
 @tool
@@ -74,4 +86,4 @@ def get_income_statement(
     Returns:
         str: A formatted report containing income statement data
     """
-    return route_to_vendor("get_income_statement", ticker, freq, curr_date)
+    return _safe_route("get_income_statement", ticker, freq, curr_date)

@@ -151,6 +151,7 @@ def _fetch_hist(ak, code: str, start_date: str, end_date: str) -> pd.DataFrame:
             symbol=tx_symbol,
             start_date=start_date,  # YYYY-MM-DD 格式
             end_date=end_date,
+            adjust="qfq",
         )
         if df is not None and not df.empty:
             logger.info(f"[akshare_stock] 腾讯日线 {code}: {len(df)} 行")
