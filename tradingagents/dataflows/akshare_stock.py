@@ -108,31 +108,102 @@ def get_stock_data(
     start_date: Annotated[str, "开始日期，格式 yyyy-mm-dd"],
     end_date: Annotated[str, "结束日期，格式 yyyy-mm-dd"],
 ) -> str:
-    """通过 AKShare 获取A股日线 OHLCV 数据，带 CSV 缓存。
+    """获取A股日线 OHLCV 数据，优先走本地 SQLite 缓存。
 
-    使用 ak.stock_zh_a_hist 接口，数据源为东方财富。
-    返回前复权数据以保证技术指标计算的连续性。
+    数据链路：SQLite 缓存 → CSV 文件缓存 → akshare 联网拉取。
+    联网拉取的数据会自动回写 SQLite 缓存，供全局复用。
     """
     ak = _ensure_akshare()
     code = _symbol_to_akshare(symbol)
     config = get_config()
     cache_dir = config.get("data_cache_dir", ".")
     os.makedirs(cache_dir, exist_ok=True)
-    cache_file = os.path.join(cache_dir, f"{code}-AKShare-{start_date}-{end_date}.csv")
 
-    if os.path.exists(cache_file):
-        data = pd.read_csv(cache_file)
+    # ── 优先查 SQLite 缓存（与 AkshareClient / SkillDataProvider 共享）──
+    sqlite_data = _query_sqlite_cache(code, start_date, end_date)
+    if sqlite_data is not None and not sqlite_data.empty:
+        logger.info(f"[akshare_stock] SQLite 缓存命中 {code}: {len(sqlite_data)} 行")
+        data = sqlite_data
     else:
-        data = _fetch_hist(ak, code, start_date, end_date)
-        if data.empty:
-            return f"未找到 '{symbol}'（{code}）在 {start_date} 至 {end_date} 期间的数据"
-        data.to_csv(cache_file, index=False)
+        # ── fallback: CSV 文件缓存 ──
+        cache_file = os.path.join(cache_dir, f"{code}-AKShare-{start_date}-{end_date}.csv")
+        if os.path.exists(cache_file):
+            data = pd.read_csv(cache_file)
+        else:
+            data = _fetch_hist(ak, code, start_date, end_date)
+            if data.empty:
+                return f"未找到 '{symbol}'（{code}）在 {start_date} 至 {end_date} 期间的数据"
+            data.to_csv(cache_file, index=False)
+
+        # 回写 SQLite 缓存（供其他 Skill 复用）
+        _write_sqlite_cache(code, data)
 
     csv_string = data.to_csv(index=False)
     header = f"# A股日线数据: {code}，区间 {start_date} 至 {end_date}\n"
     header += f"# 总记录数: {len(data)}\n"
     header += f"# 数据获取时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
     return header + csv_string
+
+
+def _query_sqlite_cache(code: str, start_date: str, end_date: str):
+    """查询本地 SQLite K 线缓存，返回 DataFrame 或 None。"""
+    try:
+        from src.infra.kline_cache import KlineCache
+        cache = KlineCache()
+        rows = cache.query(code, "qfq", start_date, end_date)
+        cache.close()
+        if not rows:
+            return None
+        df = pd.DataFrame(rows)
+        # 转为 TradingAgents 标准列名
+        col_map = {"date": "Date", "open": "Open", "high": "High",
+                   "low": "Low", "close": "Close", "volume": "Volume"}
+        df = df.rename(columns=col_map)
+        keep = [c for c in ["Date", "Open", "High", "Low", "Close", "Volume"] if c in df.columns]
+        df = df[keep]
+        for col in ["Open", "High", "Low", "Close", "Volume"]:
+            if col in df.columns:
+                df[col] = pd.to_numeric(df[col], errors="coerce").round(2)
+        return df
+    except Exception as e:
+        logger.debug(f"[akshare_stock] SQLite 缓存查询失败: {e}")
+        return None
+
+
+def _write_sqlite_cache(code: str, df: pd.DataFrame):
+    """将 DataFrame 回写到 SQLite 缓存。"""
+    try:
+        from src.infra.kline_cache import KlineCache
+        cache = KlineCache()
+        # 反向映射列名
+        col_map = {"Date": "date", "Open": "open", "High": "high",
+                   "Low": "low", "Close": "close", "Volume": "volume"}
+        tmp = df.rename(columns=col_map)
+        rows = []
+        for _, r in tmp.iterrows():
+            date_val = r.get("date", "")
+            if hasattr(date_val, "strftime"):
+                date_val = date_val.strftime("%Y-%m-%d")
+            else:
+                date_val = str(date_val)[:10]
+            close = r.get("close")
+            if close is None or float(close) <= 0:
+                continue
+            rows.append({
+                "date": date_val,
+                "open": float(r.get("open", close)),
+                "high": float(r.get("high", close)),
+                "low": float(r.get("low", close)),
+                "close": float(close),
+                "volume": int(float(r.get("volume", 0))),
+                "amount": 0.0,
+            })
+        if rows:
+            cache.upsert_batch(code, "qfq", rows)
+            logger.info(f"[akshare_stock] SQLite 缓存回写 {code}: {len(rows)} 行")
+        cache.close()
+    except Exception as e:
+        logger.debug(f"[akshare_stock] SQLite 缓存回写失败: {e}")
 
 
 def _fetch_hist(ak, code: str, start_date: str, end_date: str) -> pd.DataFrame:
